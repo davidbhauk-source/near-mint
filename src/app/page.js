@@ -14,6 +14,13 @@ const CATEGORIES = [
     label: "Ongoing runs",
     description: "Still being published",
     filter: (run) => run.end_year?.toLowerCase() === "present",
+    sort: (a, b) => {
+      // Fewest issues first; runs with no issue count go to the end
+      if (a.issue_count == null && b.issue_count == null) return 0;
+      if (a.issue_count == null) return 1;
+      if (b.issue_count == null) return -1;
+      return a.issue_count - b.issue_count;
+    },
   },
   {
     slug: "classic",
@@ -34,7 +41,7 @@ export default async function HomePage() {
 
   const { data: runs } = await supabase
     .from("runs")
-    .select("*")
+    .select("id, title, cover_url, publisher, start_year, end_year, tags, creative_team, issue_count")
     .order("title")
     .range(0, 5000);
 
@@ -43,30 +50,20 @@ export default async function HomePage() {
   const oneWeekAgo = new Date();
   oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
 
-  const { data: recentLogs } = await supabase
-    .from("readlogs")
-    .select("run_id")
-    .in("status", ["Reading", "Complete"])
-    .gte("created_at", oneWeekAgo.toISOString());
+  const { data: counts } = await supabase
+    .from("run_log_counts")
+    .select("run_id, total_logs, week_logs");
 
   const logCounts = {};
-  (recentLogs ?? []).forEach(({ run_id }) => {
-    logCounts[run_id] = (logCounts[run_id] ?? 0) + 1;
+    const allTimeLogCounts = {};
+  (counts ?? []).forEach((c) => {
+      logCounts[c.run_id] = c.week_logs;
+  allTimeLogCounts[c.run_id] = c.total_logs;
   });
 
-  const { data: allLogs } = await supabase
-    .from("readlogs")
-    .select("run_id")
-    .in("status", ["Reading", "Complete"]);
-
-  const allTimeLogCounts = {};
-  (allLogs ?? []).forEach(({ run_id }) => {
-    allTimeLogCounts[run_id] = (allTimeLogCounts[run_id] ?? 0) + 1;
-  });
-
-  // Friends activity
-const { data: { user } } = await supabase.auth.getUser();
-let friendsRuns = [];
+    // Friends activity
+  const { data: { user } } = await supabase.auth.getUser();
+  let friendsRuns = [];
 
 if (user) {
   const { data: follows } = await supabase
@@ -79,7 +76,7 @@ if (user) {
   if (followingIds.length > 0) {
     const { data: friendLogs } = await supabase
       .from("readlogs")
-      .select("run_id, user_id, created_at, runs(*)")
+      .select("run_id, user_id, created_at, score, runs(id, title, cover_url, creative_team)")
       .in("user_id", followingIds)
       .in("status", ["Reading", "Complete"])
       .order("created_at", { ascending: false })
@@ -113,17 +110,17 @@ if (user) {
       }
     });
 
-    friendsRuns = Object.values(latestPerUser)
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-      .map((log) => ({
-        ...log.runs,
-        logged_by: profileMap[log.user_id]?.display_name || profileMap[log.user_id]?.username,
-        logged_by_rating: ratingMap[`${log.user_id}-${log.run_id}`] ?? null,
-      }))
-      .filter((r) => r.id)
-      .slice(0, 6);
-  }
-}
+   friendsRuns = Object.values(latestPerUser)
+     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+     .map((log) => ({
+       ...log.runs,
+       logged_by: profileMap[log.user_id]?.display_name || profileMap[log.user_id]?.username,
+        logged_by_score: log.score ?? null,
+     }))
+     .filter((r) => r.id)
+     .slice(0, 6);
+     }
+   }
 
   const popularThisWeek = [...allRuns]
     .filter((run) => logCounts[run.id])
@@ -151,10 +148,10 @@ if (user) {
       />
 
       {CATEGORIES.map((cat) => {
-        const filtered = allRuns
-          .filter(cat.filter)
-          .sort((a, b) => (allTimeLogCounts[b.id] ?? 0) - (allTimeLogCounts[a.id] ?? 0))
-          .slice(0, 6);
+       const filtered = allRuns
+         .filter(cat.filter)
+         .sort(cat.sort ?? ((a, b) => (allTimeLogCounts[b.id] ?? 0) - (allTimeLogCounts[a.id] ?? 0)))
+         .slice(0, 6);
         if (filtered.length === 0) return null;
         return (
           <RunRow
@@ -243,11 +240,11 @@ function RunCard({ run }) {
         {run.logged_by ? (
           <div className="nm-run-writer" style={{ color: "rgba(151,196,89,0.7)" }}>
             {run.logged_by}
-            {run.logged_by_rating && (
+            {run.logged_by_score !== null && run.logged_by_score !== undefined && (
               <span style={{ marginLeft: 4, color: "#97c459" }}>
-                · {renderStars(run.logged_by_rating)}
+                · {run.logged_by_score}/100
               </span>
-            )}
+        )}
           </div>
         ) : (
           <div className="nm-run-writer">

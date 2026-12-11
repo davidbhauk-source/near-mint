@@ -108,6 +108,10 @@ export default async function RunPage({ params }) {
     return <pre>{JSON.stringify(error, null, 2)}</pre>;
   }
 
+  const teamEntries = Object.entries(run?.creative_team ?? {}).filter(([, names]) =>
+    Array.isArray(names) ? names.some(Boolean) : Boolean(names)
+  );
+
   return (
     <div className="nm-page-body">
 
@@ -190,14 +194,14 @@ export default async function RunPage({ params }) {
         </div>
 
         <div className="rd-sidebar">
-          {run.creative_team && (
+          {teamEntries.length > 0 && (
             <div className="rd-sidebar-card">
               <div className="rd-section-label">Creative team</div>
-              {Object.entries(run.creative_team).map(([role, names]) => (
+              {teamEntries.map(([role, names]) => (
                 <div key={role} className="rd-team-entry">
                   <div className="rd-team-role">{role}</div>
                   <div className="rd-team-names">
-                    {Array.isArray(names) ? names.join(", ") : names}
+                    {Array.isArray(names) ? names.filter(Boolean).join(", ") : names}
                   </div>
                 </div>
               ))}

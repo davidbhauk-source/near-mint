@@ -11,7 +11,7 @@ export default async function SearchPage() {
 
   const { data: runs } = await supabase
     .from("runs")
-    .select("*")
+    .select("id, title, cover_url, publisher, start_year, end_year, tags, creative_team, issue_count")
     .order("title")
     .range(0, 5000);
 
